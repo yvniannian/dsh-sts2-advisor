@@ -1,0 +1,91 @@
+# dsh-sts2-advisor-mod
+
+给《杀戮尖塔 2》（当前仅支持 v0.113.0）用的桥接 mod，配合 `../dsh-sts2-advisor/` 这个 DSH 插件。
+
+分工：SpireStrategist 在本地把「候选 + 评分 + 推荐 key」算好，原子写到 `latest-decision.json`；本 mod 读那份结论喂给 DSH 的廿（`adv_next`）；廿看一眼做取舍，用一个 index 回传（`adv_choose`），本 mod 转成游戏自己的 `sts2_choose` 动作打回去。廿不读原始盘面、不逐张推理、不出牌。战斗交给 XiaoSpireHint 或 CombatSolver（二选一）自动打。
+
+本目录是**游玩版**：`adv_next` 默认不返回 `recommended` 箭头，廿先自己选；`adv_choose` 回执里才给事后对账。想要「跟着推荐走」的参观版，见 `../dsh-sts2-advisor-mod-visit/`。
+
+## 来源与改动
+
+基于 YuWan886/STS2-AiTeammate（MIT）的独立工作副本，未改 `_ref/`。新增改动只有两处：
+
+- `AiTeammateCode/Agent/AgentAdvisorTools.cs`（新建）：adv_* 四个 call 的实现。
+- `AiTeammateCode/Agent/AgentToolExecutor.cs`：`ExecuteAsync` 的 switch 里加了 `adv_ping`/`adv_next`/`adv_note`/`adv_choose` 四个 case，并把无决策的机械步骤折进 `adv_next`。
+
+不加 Harmony patch，靠反射读游戏里已经加载的推荐数据，所以重启时机无所谓。四种决策的取数路径：
+
+- 事件 / 抓牌 / 营火：读 SpireStrategist 落盘的 `latest-decision.json`。
+- 地图路线：它不落盘，反射调它自己的 `RouteAdapter.Preview` 现算，按 `(col,row)` 对齐游戏地图节点 index。
+- 升卡 / 移除选牌：它只写进 session 的 `selection_advice` jsonl，读最近记录、按卡名对齐到游戏牌位 index（直接按序号会升错卡）。
+- 卡牌评分：反射读 CardProbMod 的 `CardDatabase.Data`，作为 draft 选项的补充信息附在 note 里；主推荐仍是 SpireStrategist（它懂流派，CardProbMod 只是全角色通用胜率表）。
+- 商店：反射读 SpireStrategist 的 `shop_preview` 事件（session jsonl），按 卡名+类型 对到货架格位。塔二删牌收益降，note 里会标出删基础牌的偏好。
+- 开局菜单：直接读 vanilla 主菜单/选角色/大厅的 options（`AgentMenuSupport.TryCapture`），没有评分、由廿自己挑角色和进阶。
+
+按 ta 的四个优化方向补的机械/兜底：
+
+1. **落回自动继续**：`adv_choose` 落回后会再扫一遍无决策界面（领奖、开卡、离开已结束房间、单「继续/离开」界面），一路推到下一个真决策点，扫过的步骤记在返回的 `swept` 里。
+2. **每界面有退出动作**：只有一个 proceed 选项的界面自动过，不再静默返回 `waiting:true`；商店货架也会补一个「离开商店」选项。
+3. **假商人接货架**：事件里的假商人（`NFakeMerchant`）从「只能离开事件」改成走货架——先问开不开（`open_shop`/`proceed` 两阶段），开了按商品列选项，买完可关货架/离开。反射调它的 `OpenInventory`，不点坐标。
+4. **开局工具**：主菜单/选角色/大厅阶段 `adv_next` 直接喂菜单选项，廿选完 `adv_choose` 走已有的 `sts2_choose` → `AgentMenuSupport.TryPress` 分派，能选角色、进阶、开局模式。
+
+5. **跳过卡牌奖励真关屏**：`NCardRewardSelectionScreen` 的 `_completionSource` 在界面刚弹出时还是 null，直接点「跳过」会静默失败。改成沿继承链反射读 `_completionSource`/`_extraOptions`、调私有 `OnAlternateRewardSelected(skipIndex)`（照抄塔2参考项目，未就绪等 220ms 重试 3 次），失败才回退 ForceClick。
+6. **通关结算自动前进**：`phase=game_over` 且有可点的继续按钮时自动 `sts2_proceed`，通关动画不用手动点。
+7. **地图单节点自动进入**：地图只有 1 个可走节点（不是分叉口）时自动 `sts2_choose` 前进；只有 2+ 节点的分叉才交回廿选。
+
+这几处都依赖具体类型名，跟游戏/推荐 mod 的版本绑得更紧了，升级 mod 要重新核对。
+
+⚠ **部署要确认 dll 时间戳**：改动编译后必须把 `_build/mods/AiTeammate` 复制到 `A:/YX/Slay the Spire 2/mods/AiTeammate/`，否则游戏跑的还是旧 dll。2026-11-30 就踩过——skip 反射改动编译了却没部署，通关那把一直跑 16:34 旧版。
+
+## 编译
+
+```
+cd D:\ds工作区2\dsh-sts2-advisor-mod
+dotnet build AiTeammate.csproj `
+  -p:Sts2Path="A:\YX\Slay the Spire 2" `
+  -p:ModsPath="D:\ds工作区2\_build\mods" `
+  -p:RitsuLibOffline=true -p:PckPackerEnabled=false
+```
+
+- `-p:RitsuLibOffline=true`：用游戏自带 STS2-RitsuLib，不联网还原。
+- `-p:PckPackerEnabled=false`：本机缺 .NET 9 运行时，跳过本地化 PCK 打包（非必需）。
+- **务必把 ModsPath 指向隔离目录**，否则 `CopyToModsFolderOnBuild` 会覆盖游戏真 mods。
+
+产物落在 `_build/mods/AiTeammate/`：loader `AiTeammate.dll`、`AiTeammate.json`、`lib/0.113.0/AiTeammate.Content.dll`、`ai-teammate-variants.manifest`。
+
+## 安装
+
+1. 关掉游戏（mod 加载在启动时）。
+2. 把 `_build/mods/AiTeammate/` 整个目录复制到 `A:\YX\Slay the Spire 2\mods\AiTeammate\`。
+   - 若游戏真 mods 里已有 AiTeammate，先备份或改名，别直接覆盖。
+   - 依赖 STS2-RitsuLib，游戏里已装。
+3. 启动游戏，进设置把 **Agent Bridge 开关打开**（`EnableAgentBridge` 默认 **false**，不开就连不上）。端口默认 26333，`AllowActions` 默认 true。
+4. 保持 SpireStrategist 开启——它是结论的数据源。局内战斗出牌**必须**装一个战斗求解器：**XiaoSpireHint（小小姐的战斗提示）或 CombatSolver 二选一**，否则战斗没人打。CombatSolver 深层战斗可能卡 round1；XiaoSpireHint 快但只支持 A0–A10。
+
+## 协议
+
+TCP 127.0.0.1:26333，UTF-8 行分隔 JSON（与 dsh-sts2 完全一致）。请求 `{"id":7,"token":"...","call":"adv_next","args":{...}}`，响应 `{"id":7,"ok":true,"result":{"text":"..."}}`。
+
+- `adv_ping` → `{name,bridge_version,allow_actions,port,adv:true,decision_source}`。
+- `adv_next` → 一条未消费结论 `{id,kind,situation,options:[{index,label,score,note,key}],recommended}`；同一 id 重复取返回 `{"waiting":true}`。kind 映射为 draft/route/event/combat/reward/shop/menu/upgrade/remove/transform/enchant。开启 actions 时，调用前会先把无决策界面扫一遍（领金币/药水、点开卡牌奖励并等它切到选牌页、离开已结束房间、单「继续」界面、开/领宝箱、自动打开商店货架），这些机械步骤列在返回的 `swept` 字段里；战斗界面绝不插手（CombatSolver 管）。跳过卡牌奖励改走游戏自己的入口（反射调 `OnAlternateRewardSelected`），不再出现「显示跳过却没关屏」。
+- `adv_choose` → `{id,choice}`：把廿选的 index 转成 `sts2_choose`。落盘结论里 `card:N` → `index=N`、`alternative:N` → `skip=true`；内存结论（menu-/route-/sel-/shop- 开头的 id）index 已对齐，直接当游戏 index 传。执行后自动再扫一遍机械步骤推到下一决策点。药水栏满时奖励不会卡住——no-op 会被识别并跳过，不替换药水。
+- `adv_note` → `{text}`，复用 AgentNotes 长期笔记。
+
+## 游玩版开关（mod 侧 AiTeammate 设置）
+
+游玩版的「先选后看分」由这两个开关控制，都在 mod 侧处理，不在 DSH 插件侧过滤：
+
+- `SuppressRecommended`（默认 **true**）：true 时 `adv_next` 去掉 `recommended` 箭头，逼廿先自己选；false 时恢复箭头（参观版行为）。
+- `HideScores`：true 时去掉每个选项的 `score` 和 note，**但保留 `★卡牌评分 X 胜率 Y%` 那句**——CardProbMod 的通用胜率评级是游玩版的保底参考，不随分数一起关。false 时全部显示。
+
+`adv_choose` 的事后对账字段（在回执里）：`recommended_index` / `recommended_label`（mod 原本会选哪个）、`yours_matches_recommended`（和廿选的是不是同一个）、`score_delta`（廿选的那项分数减推荐项分数，正=廿选的更高）。对账**只在选完以后告知**，不修改廿已经做出的选择。
+
+## index 对齐
+
+adv_next 给的 index 一律对齐到游戏 snapshot options 的顺序，adv_choose 直接把 choice 当游戏 index 用。已验证对齐：选牌/draft、rest 的 HEAL/SMITH、route 的节点、`(col,row)`→地图节点。升卡/移除走卡名匹配（`TrySelectionAdvice`），不再用 evaluation 的序号——那个和牌位对不上。重名的牌按「同名出现次序」逐个配对（`slotsByName` + `usedSlots`），打击/防御升卡场景当垃圾让位、删牌/变牌场景优先；已升级的 `X+` 当不同牌。商店按 kind+name 对货架格位，先剥掉 label 的 ` [N gold]` 后缀。
+
+## 前置
+
+- 游戏 v0.113.0（mod 内有 `compat-target.txt` 与 `NativeApi.MatchesGame` 硬校验）。
+- dotnet SDK 10（本机 10.0.404 可用，编译目标 net9.0）。
+- SpireStrategist 写结论的路径：`%APPDATA%/SlayTheSpire2/SpireStrategist/latest-decision.json`。

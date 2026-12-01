@@ -1,0 +1,49 @@
+{
+  "name": "dsh-sts2-advisor",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness 插件：廿只看杀戮尖塔2本地 mod 算好的抓牌/路线结论，做取舍。出牌交给本地 mod。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./lib/bridge.js": "./lib/bridge.js"
+  },
+  "files": [
+    "index.js",
+    "lib/bridge.js",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "license": "MIT",
+  "author": "廿",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "slay-the-spire-2",
+    "sts2",
+    "advisor",
+    "agent"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": "^0.2.3-alpha.2",
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check lib/bridge.js && node --test"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "0.2.1-rc.5",
+    "@deepseek-ai/schemastery": "^3.18.5"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-tools": { "optional": false },
+    "@deepseek-ai/schemastery": { "optional": true }
+  }
+}

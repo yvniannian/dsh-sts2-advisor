@@ -1,0 +1,8 @@
+- insert:
+    - id: sts2-advisor
+      name: 'dsh-sts2-advisor'
+      config:
+        host: '127.0.0.1'
+        port: 26333
+        token: ''
+        requestTimeoutMs: 60000

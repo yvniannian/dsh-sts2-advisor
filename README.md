@@ -1,0 +1,132 @@
+# 让 AI 玩《杀戮尖塔 2》：只看结论，做取舍
+
+一套给 DeepSeek Harness（DSH）用的游戏插件 + 游戏侧桥接 mod。让 agent 玩 Slay the Spire 2。**不看画面、不截图、不点坐标**——游戏侧把盘面算成一条精简结论，agent 读一条、挑一个、发回去。
+
+## 分工
+
+分工是使用者定的，核心是「眼睛贵，接口便宜」：
+
+- agent 只做两件事：**选路线**、**在选牌/事件/营火/商店里做取舍**。
+- 战斗出牌交给游戏里的战斗求解器自动打——**XiaoSpireHint（小小姐的战斗提示）或 CombatSolver 二选一**，agent 不插手。没有其中一个，局内战斗就没人打。
+- 盘面、候选、评分全在本地算好；agent 只收结论，不读原始盘面、不逐张推理。
+
+一次取舍就是一问一答：`adv_next` 拿结论 → 挑一个 → `adv_choose` 发回去。
+
+## 实测表现
+
+- 一局三幕全通（含两个 Boss）：**约 30M token / 1.5 小时**。
+- 战斗求解器：普通战斗 5–10 秒，精英 / Boss 30–40 秒，算完自动出牌。
+- 优化后机械步骤全部自动化，不占 agent 的往返：领金币/药水、开卡牌奖励、跳过选牌、离开奖励界面、开/领宝箱、单节点地图自动前进、通关结算自动前进。只有真正的分叉口和取舍点才交给 agent。
+
+## 两个组件
+
+| 组件 | 作用 |
+| --- | --- |
+| `dsh-sts2-advisor/` | DSH 插件。四个工具 `adv_status` / `adv_next` / `adv_choose` / `adv_note`，只负责把结论喂给 agent、把取舍发回游戏。 |
+| `dsh-sts2-advisor-mod/` | 游戏侧 C# mod。开本机 TCP 桥，把各推荐 mod 的结论收敛成统一格式，并把机械步骤自动化。 |
+
+传输层是本机 `127.0.0.1:26333` 的 UTF-8 行分隔 JSON（沿用 dsh-sts2 的桥），一行一个请求/响应，token 可选。
+
+## 结论从哪来
+
+结论源全在游戏本地算，mod 只负责取回来喂给 agent：
+
+- **事件 / 抓牌 / 营火**：读 SpireStrategist 落盘的 `latest-decision.json`。
+- **地图路线**：SpireStrategist 不落盘，反射调它自己的 `RouteAdapter.Preview` 现算，按 `(col,row)` 对齐到游戏地图节点 index。
+- **升卡 / 删牌 / 变牌**：SpireStrategist 只写进 session 的 `selection_advice` jsonl，读最近记录，按卡名对齐到游戏牌位 index（直接按序号会升错卡；重名牌按同名出现次序逐个配对）。
+- **卡牌评分**：反射读 CardProbMod 的 `CardDatabase.Data`，作为抓牌选项的补充信息。SpireStrategist 懂流派、是主推荐；CardProbMod 只是全角色通用胜率表，没有流派概念，只作辅助。
+- **商店**：读 SpireStrategist 的 `shop_preview`，按「卡名 + 类型」对到货架格位。
+- **开局菜单**：直接读原版主菜单 / 选角色 / 大厅的 options，没有评分，由 agent 自己挑角色和进阶。
+
+统一结论格式：`{id, kind, situation, options:[{index,label,score,note,key}], recommended}`。无新结论返回 `{"waiting":true}`。
+
+## 参观版 / 游玩版（两套并存）
+
+同一套 mod + 插件有两个用法，代码分开存放，互不覆盖：
+
+| 版本 | 目录 | 用法 |
+| --- | --- | --- |
+| 参观版 | `dsh-sts2-advisor-visit/` / `dsh-sts2-advisor-mod-visit/` | `adv_next` 直接给出 `recommended` 箭头，agent 跟着推荐走。适合观摩「AI 按最优解游玩」。 |
+| 游玩版 | `dsh-sts2-advisor/` / `dsh-sts2-advisor-mod/`（即本仓库主体） | **先选后看分**：`adv_next` 不给箭头，只给选项和分数；agent 自己挑，`adv_choose` 回执里才告诉你「mod 原本推荐哪个、你选的是不是同一个、差了多少分」。事后对账，不改主意。 |
+
+游玩版对账回执字段（跟在 `adv_choose` 的返回里）：
+
+- `recommended_index` / `recommended_label`：mod 原本会选的那个。
+- `yours_matches_recommended`：你选的是不是同一个。
+- `score_delta`：你选的那项分数减推荐项分数（正=你选的更高）。
+
+游玩版两个开关（在 mod 的 `AiTeammate` 设置里，不在 DSH 插件侧过滤）：
+
+- `SuppressRecommended`（默认 true）：藏起 `recommended` 箭头，逼自己先选。
+- `HideScores`：藏起分数和 note，**但保留 `★卡牌评分 X 胜率 Y%` 那句**——CardProbMod 的通用胜率评级是游玩版的保底参考，就算把推荐方的分数全关了也还能看。
+
+## 借鉴过的项目和模组
+
+按借鉴程度列，全部致谢：
+
+- [YuWan886/dsh-sts2](https://github.com/YuWan886/dsh-sts2)（MIT）——桥接传输层的来源。插件的 `lib/bridge.js` 逐字抄自这里，只把 `call` 名和工具集换成「只看结论」那一套。原插件 33 个工具里只保留喂结论和取舍，读原始盘面、逐张出牌、自动接管整局的全砍掉。
+- [YuWan886/STS2-AiTeammate](https://github.com/YuWan886/STS2-AiTeammate)（MIT）——桥接 mod 的底座。本 mod 是它的独立工作副本，新增了 `AgentAdvisorTools.cs` 和 `AgentToolExecutor.cs` 里的 `adv_*` 分发，其余沿用。
+- [Abstruck-Studio/dsh-sts2](https://github.com/Abstruck-Studio/dsh-sts2)——塔2 完整方案。借鉴了它的假商人接货架写法（`NFakeMerchant` 反射调私有 `OpenInventory`）、跳过卡牌奖励真关屏（`OnAlternateRewardSelected` 沿继承链反射）、以及奖励屏 `picks:[]` 真关屏的思路。
+- [ouya-1/dsh-SpireLink](https://github.com/ouya-1/dsh-SpireLink)——塔1 方案（ModTheSpire / Java）。借鉴了它的不变式「每个界面至少有一个退出动作，绝不静默返回空」、宝箱 `open_chest` 唯一动作、商店/选牌「净化一击式」选完即关屏。塔1 没有假商人，这部分没搬。
+- BV1ugWi61Ehi（B站视频）——最初的分工参照：本地 `solver.py` 算、agent 读结论。思路沿用，但没扒它的 solver（那是塔1的）。
+
+## 前置 mod / 环境
+
+游戏侧必须装这几个（游戏版本 v0.113.0）：
+
+| 前置 | 版本 | 作用 | 必需 |
+| --- | --- | --- | --- |
+| STS2-RitsuLib | 0.6.11 | 共享 mod 框架库，AiTeammate 底座依赖 | 必需 |
+| SpireStrategist | 0.6.87 | 主推荐源（选牌/路线/事件/营火/商店），懂流派 | 必需 |
+| CardProbMod | 1.0.0 | 卡牌胜率评分，抓牌时的辅助信息 | 可选 |
+| CombatSolver | 0.51.3 | 战斗路线异步求解、自动出牌 | 二选一 |
+| XiaoSpireHint | 0.1.32 | 战斗提示/求解，仅支持 A0–A10，速度更快 | 二选一 |
+
+CombatSolver 和 XiaoSpireHint 用其中一个即可。注意 CombatSolver 在深层战斗可能卡在 round1 不动；XiaoSpireHint 快但只到 A10。
+
+运行环境：DSH ≥ 0.2.3-alpha.2、Node.js ≥ 22（DSH 自带）、dotnet SDK 10（编译 mod，目标 net9.0）。
+
+## 安装
+
+**插件**：DSH 设置 → 插件 → 从本地目录安装，选 `dsh-sts2-advisor/`。配置在 profile 里加一条：
+
+```yaml
+- id: sts2-advisor
+  name: 'dsh-sts2-advisor'
+  config:
+    host: '127.0.0.1'
+    port: 26333
+    token: ''
+    requestTimeoutMs: 60000
+```
+
+**mod**：关掉游戏（dll 启动时加载），把编译产物 `dist/AiTeammate/` 整个复制到 `<游戏目录>/mods/AiTeammate/`，再开游戏，进设置把 **Agent Bridge 开关打开**（`EnableAgentBridge` 默认 false，不开就连不上）。端口默认 26333，`AllowActions` 默认 true。
+
+⚠️ 改完 C# 一定要重新编译 **并重新复制 dll 到游戏目录**，否则游戏跑的还是旧 dll。这个坑踩过：skip 反射改动编译了却没部署，一整局都跑旧版。
+
+## 编译
+
+```
+cd dsh-sts2-advisor-mod
+dotnet build AiTeammate.csproj \
+  -p:Sts2Path="<你的游戏目录>" \
+  -p:ModsPath="<一个隔离的编译输出目录>" \
+  -p:RitsuLibOffline=true -p:PckPackerEnabled=false
+```
+
+- `RitsuLibOffline=true`：用游戏自带 RitsuLib，不联网还原。
+- `PckPackerEnabled=false`：本机缺 .NET 9 运行时，跳过本地化 PCK 打包（非必需）。
+- `ModsPath` 务必指向隔离目录，否则编译会自动覆盖游戏真 mods。
+
+插件侧自检：`cd dsh-sts2-advisor && npm run check`（node --check + node --test，协议测试用内存假 TCP 桥，游戏没开也能跑）。
+
+## 已知边界
+
+- 游戏版本绑得紧（v0.113.0，mod 内有硬校验），升级 mod 要重新核对反射用的类型名。
+- 卡包二选一（`bundle_select`）这类界面 SpireStrategist 不出推荐，会返回 `waiting`，由 agent 自己看牌选。
+- 污浊药水投掷给商人换钱需要拖拽（`sts2_drag`），目前没有这个工具。
+- 机械步骤已自动化，但版本更新导致游戏界面结构变化时，个别步骤可能需要重新适配。
+
+## 许可
+
+插件传输层与桥接 mod 底座均来自 MIT 项目（见上文致谢），保留原 LICENSE。本次新增的 `adv_*` 结论喂取与机械步骤自动化代码随本仓库一并开源。
