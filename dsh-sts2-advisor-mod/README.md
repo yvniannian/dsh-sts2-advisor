@@ -8,12 +8,18 @@
 
 ## 来源与改动
 
-基于 YuWan886/STS2-AiTeammate（MIT）的独立工作副本，未改 `_ref/`。新增改动只有两处：
+**本目录是 YuWan886/STS2-AiTeammate（MIT）的完整副本**——整个项目原样搬来，不是只取桥接层。原项目版权归 YuWan_SAMA 及贡献者所有，保留其 MIT 授权（见 `LICENSE`）。我们**没有重写底座**，只在这个副本上做了本地改动，一共 7 个文件（6 改 1 增）：
 
-- `AiTeammateCode/Agent/AgentAdvisorTools.cs`（新建）：adv_* 四个 call 的实现。
-- `AiTeammateCode/Agent/AgentToolExecutor.cs`：`ExecuteAsync` 的 switch 里加了 `adv_ping`/`adv_next`/`adv_note`/`adv_choose` 四个 case，并把无决策的机械步骤折进 `adv_next`。
+- `AiTeammateCode/Agent/AgentAdvisorTools.cs`（新增）：adv_* 四个 call 的实现，四种结论的取数与对账。
+- `AiTeammateCode/Agent/AgentToolExecutor.cs`（改）：`ExecuteAsync` switch 加 `adv_ping`/`adv_next`/`adv_note`/`adv_choose`，无决策机械步骤折进 `adv_next`，落回后自动扫 proceed。
+- `AiTeammateCode/Agent/AgentActions.cs`（改）：skip 真关屏、商店开/关货架、假商人购买等动作分派。
+- `AiTeammateCode/Agent/AgentSnapshot.cs`（改）：假商人货架识别、每界面退出动作。
+- `AiTeammateCode/Settings/AiSettings.cs`、`AiSettingsPage.cs`（改）：游玩版两个开关 `SuppressRecommended`/`HideScores`。
+- `README.md`（改）：本文档。
 
-不加 Harmony patch，靠反射读游戏里已经加载的推荐数据，所以重启时机无所谓。四种决策的取数路径：
+其余代码、patch、资源、本地化、构建脚本全部来自上游，未作改动。这意味着上游自带的常驻 Harmony patch（含手牌 parking 那几个）也一并带进来了——我们没用它们，但它们仍在战斗流程里 hook，可能与战斗求解器产生冲突（见总说明 README 的已知边界）。
+
+我们新增的取数**不加 Harmony patch**，靠反射读游戏里已经加载的推荐数据，所以重启时机无所谓。四种决策的取数路径：
 
 - 事件 / 抓牌 / 营火：读 SpireStrategist 落盘的 `latest-decision.json`。
 - 地图路线：它不落盘，反射调它自己的 `RouteAdapter.Preview` 现算，按 `(col,row)` 对齐游戏地图节点 index。
