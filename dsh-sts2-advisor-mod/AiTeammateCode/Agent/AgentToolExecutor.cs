@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -119,7 +119,15 @@ internal static class AgentToolExecutor
             if (!allowActions)
                 return AgentToolResult.Error("Action tools are disabled in the mod settings.");
 
-            return await RunActionAsync(name, args, ct);
+            // Bare action tools (sts2_choose / sts2_select_cards / sts2_proceed / ...) must enjoy
+            // the same mechanical sweep as adv_choose. Without this, a single-node map or a lone
+            // "继续" button auto-advances through adv_* but stalls on a raw action. RunActionAsync
+            // itself stays sweep-free (SweepMechanicalAsync calls it internally), so no recursion.
+            var bare = await RunActionAsync(name, args, ct);
+            var bareSkip = false;
+            try { bareSkip = args["skip"]?.GetValue<bool>() == true; } catch { }
+            var bareSwept = await SweepMechanicalAsync(ct, reopenCard: !bareSkip);
+            return AppendSwept(bare, bareSwept);
         }
         catch (OperationCanceledException)
         {
@@ -616,13 +624,30 @@ internal static class AgentToolExecutor
 
             // Finish the run: a game-over / victory screen with a live "continue" button is
             // mechanical — advance it so the settlement completes without a manual call.
-            if (snap.Phase == "game_over" && snap.Actionable)
+            // Finish the run: advance the victory/settlement screen, and once the Architect
+            // ending is done but no "continue" button is live, return to the main menu so the
+            // agent doesn't stall on a dead game-over screen.
+            if (snap.Phase == "game_over")
             {
                 var proceed = await ProceedOnceAsync(ct);
-                if (proceed == null)
-                    break;
+                var proceedOk = false;
+                try { proceedOk = proceed?["ok"]?.GetValue<bool>() == true; } catch { }
+                if (proceedOk)
+                {
+                    swept.Add(proceed);
+                    continue;
+                }
+                // No live continue/menu button on this game-over screen (e.g. after the Architect
+                // ending). Nothing left to advance — return to the main menu explicitly.
                 swept.Add(proceed);
-                continue;
+                var quit = await RunActionAsync("sts2_quit_to_menu", new JsonObject(), ct);
+                swept.Add(new JsonObject
+                {
+                    ["phase"] = "game_over",
+                    ["detail"] = quit.Text,
+                    ["ok"] = !quit.IsError,
+                });
+                break;
             }
 
             // A shop starts with its shelf closed ("打开商店" / "离开商店"). Opening the shelf is
@@ -1057,7 +1082,13 @@ internal static class AgentToolExecutor
             ["state"] = state
         };
         if (timedOut)
+        {
             result["wait_timed_out"] = true;
+            // The action itself already committed in-game; only our follow-up wait expired.
+            // Tell the caller plainly instead of making it guess whether the action landed.
+            result["committed"] = action.Ok;
+            result["state_unknown"] = true;
+        }
         if (steps != null)
             result["steps"] = steps;
 

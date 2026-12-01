@@ -643,6 +643,7 @@ internal static class AgentSnapshotBuilder
         {
             ctx.Actionable = false;
             ctx.BlockedBy = "map_empty";
+            ctx.Json["retry"] = "sts2_wait";
             ctx.Notes.Add("The map is open but no travelable point is enabled yet. Call sts2_wait.");
             return;
         }

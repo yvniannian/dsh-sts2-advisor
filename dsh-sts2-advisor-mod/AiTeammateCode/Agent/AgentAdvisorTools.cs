@@ -137,6 +137,16 @@ internal static class AgentAdvisorTools
         else
             payload["recommended"] = recommended;
 
+        // If no combat solver is installed, say so plainly — otherwise the agent may waste a long
+        // time watching a fight nobody is playing, assuming the solver is just thinking.
+        try
+        {
+            var st = ReadLatestState();
+            if (st != null && st["combatSolverAvailable"]?.GetValue<bool>() == false)
+                payload["hint"] = "战斗没有求解器，出牌得你自己来（sts2_play_cards / sts2_end_turn）。";
+        }
+        catch { /* no state / old record: stay silent */ }
+
         return AgentToolResult.Ok(payload.ToJsonString(AgentJson.Options));
     }
 
@@ -206,6 +216,41 @@ internal static class AgentAdvisorTools
     }
 
     /// <summary>Returns one unconsumed recommendation. Repeating the same decision yields waiting:true.</summary>
+    /// <summary>
+    /// The advisor writes its conclusion to one global file that a different run can overwrite.
+    /// Refuse a conclusion whose captured identity doesn't match the live game, so the agent never
+    /// acts on another character's / another act's decision. Capture failures fail open.
+    /// </summary>
+    private static bool ConclusionMatchesRun(JsonObject? state, out string why)
+    {
+        why = "";
+        if (state == null) return true;
+        try
+        {
+            var snap = MainThread.Invoke(() => AgentSnapshotBuilder.Capture());
+            var run = snap.Json["run"] as JsonObject;
+            var stChar = (state["character"]?.GetValue<string>() ?? "").ToUpperInvariant().Replace(" ", "");
+            var liveChar = (run?["character_id"]?.GetValue<string>() ?? "").ToUpperInvariant();
+            if (stChar.Length > 0 && liveChar.Length > 0 &&
+                stChar != liveChar && !liveChar.StartsWith(stChar) && !stChar.StartsWith(liveChar))
+            { why = "角色不符（结论 " + stChar + " / 当前 " + liveChar + "）"; return false; }
+            var stAct = state["act"]?.GetValue<int>();
+            var liveAct = run?["act"]?.GetValue<int>();
+            if (stAct.HasValue && liveAct.HasValue && stAct != liveAct)
+            { why = "幕不符（结论 " + stAct + " / 当前 " + liveAct + "）"; return false; }
+            var stAsc = state["ascension"]?.GetValue<int>();
+            var liveAsc = run?["ascension"]?.GetValue<int>();
+            if (stAsc.HasValue && liveAsc.HasValue && stAsc != liveAsc)
+            { why = "进阶不符（结论 " + stAsc + " / 当前 " + liveAsc + "）"; return false; }
+            var stFloor = state["floor"]?.GetValue<int>();
+            var liveFloor = run?["floor"]?.GetValue<int>();
+            if (stFloor.HasValue && liveFloor.HasValue && Math.Abs(stFloor.Value - liveFloor.Value) > 1)
+            { why = "楼层不符（结论 " + stFloor + " / 当前 " + liveFloor + "）"; return false; }
+        }
+        catch { return true; }
+        return true;
+    }
+
     public static AgentToolResult Next()
     {
         // Main menu / character select / lobby have no SpireStrategist decision yet. Serve the
@@ -242,6 +287,15 @@ internal static class AgentAdvisorTools
         if (id.Length == 0)
             return AgentToolResult.Ok("{\"waiting\":true,\"reason\":\"no_id\"}");
 
+        var liveState = decision["state"] as JsonObject;
+        if (!ConclusionMatchesRun(liveState, out var staleWhy))
+            return AgentToolResult.Ok(new JsonObject
+            {
+                ["waiting"] = true,
+                ["reason"] = "decision_stale",
+                ["detail"] = "这不是当前局的推荐：" + staleWhy,
+            }.ToJsonString(AgentJson.Options));
+
         lock (Sync)
         {
             if (id == _servedId)
@@ -250,7 +304,7 @@ internal static class AgentAdvisorTools
         }
 
         var evaluation = decision["evaluation"] as JsonObject;
-        var state = decision["state"] as JsonObject;
+        var state = liveState;
         var kind = MapKind(decision["kind"]?.GetValue<string>() ?? "");
         var recommendedKey = evaluation?["recommendedKey"]?.GetValue<string>();
 
@@ -737,7 +791,7 @@ internal static class AgentAdvisorTools
                     {
                         ["id"] = id,
                         ["kind"] = "shop",
-                        ["situation"] = "商店 · " + Describe(ReadLatestState()),
+                        ["situation"] = "商店 · " + Describe(ReadLatestState()) + " · 每次购买后货架 index 会重排，买入后请重新 adv_next 取最新编号",
                         ["options"] = options,
                     };
                     result = Finish(shopPayload, options, recommended);

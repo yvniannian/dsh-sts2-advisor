@@ -847,7 +847,11 @@ internal static class AgentActions
             "card_select" => index is >= 0
                 ? SelectCardsIndices(new[] { index.Value })
                 : Fail("Missing 'index' for this card selection screen."),
-            _ => Fail($"sts2_choose does not apply to phase '{snap.Phase}'.")
+            _ => Fail(snap.Phase == "combat"
+                ? "sts2_choose does not apply to phase 'combat'. Use sts2_play_cards {cards:[...]} (or sts2_end_turn)."
+                : snap.Phase == "ai_decision"
+                ? "sts2_choose does not apply to phase 'ai_decision'. Use sts2_decide {answer:{...}}."
+                : $"sts2_choose does not apply to phase '{snap.Phase}'.")
         };
     }
 
@@ -992,7 +996,7 @@ internal static class AgentActions
         }
 
         if (index is not { } i || i < 0 || i >= holders.Count + alternatives.Count)
-            return Fail($"Card reward index out of range (0..{holders.Count + alternatives.Count - 1}).");
+            return Fail($"Card reward index out of range (0..{holders.Count + alternatives.Count - 1}). Use sts2_select_cards {{indices:[...]}} for multi-card screens.");
 
         if (i < holders.Count)
         {
@@ -1390,7 +1394,7 @@ internal static class AgentActions
         if (distinct.Any(i => i < 0 || i >= holders.Count))
             return Fail($"Card index out of range (0..{holders.Count - 1}).");
         if (distinct.Count < min || distinct.Count > max)
-            return Fail($"This screen needs {min}..{max} card(s); got {distinct.Count}.");
+            return Fail($"This screen needs {min}..{max} card(s); got {distinct.Count}. Use sts2_select_cards {{indices:[...]}}.");
 
         var picked = distinct.Select(i => holders[i].CardModel).Where(c => c != null).Cast<CardModel>().ToList();
         if (picked.Count != distinct.Count)

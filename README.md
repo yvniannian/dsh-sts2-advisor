@@ -121,6 +121,19 @@ dotnet build AiTeammate.csproj \
 
 插件侧自检：`cd dsh-sts2-advisor && npm run check`（node --check + node --test，协议测试用内存假 TCP 桥，游戏没开也能跑）。
 
+## 接口与自动化细节（2026-12-02）
+
+按真实游玩反馈补齐的九点，重点是「让裸动作也享受自动化、报错直接告诉该用哪个工具」：
+
+- **裸 `sts2_*` 动作也跑机械 sweep**：以前自动前进（单线路、 lone「继续」、领奖）只挂在 `adv_*` 路上，走 `sts2_choose` 这类原始动作享受不到。现在 sweep 放到动作执行的公共出口，`sts2_choose` / `sts2_select_cards` / `sts2_proceed` 之后同样自动推进；`RunActionAsync` 本身不 sweep（sweep 内部调它），不会递归。
+- **报错带 `use:` 提示**：阶段用错时不再只说「你错了」——`combat` 提示 `sts2_play_cards`、`ai_decision` 提示 `sts2_decide`、多选牌界面提示 `sts2_select_cards {indices:[...]}`。
+- **超时语义**：`adv_choose` 等待下一次可操作超时时，回执带 `committed:true` + `state_unknown:true`，明确告诉调用方「动作已下发、只是后续状态没等到」，不用再猜。
+- **`map_empty` 结构化**：地图没有可走节点时除 notes 外，快照带 `blocked_by:"map_empty"` 和 `retry:"sts2_wait"`。
+- **跨存档保护**：SpireStrategist 把结论写在一份全局 `latest-decision.json`，别的存档会覆盖它。现在读结论前先比对角色 / 幕 / 进阶 / 楼层，对不上就返回 `decision_stale`「这不是当前局的推荐」，不递错误局势。
+- **商店 index 会重排**：situation 里注明「每次购买后货架 index 会重排，买入后请重新 adv_next 取最新编号」。
+- **第三幕通关自动收尾**：结算 / 建筑师结局界面自动推进；没有活的「继续」按钮时自动 `sts2_quit_to_menu` 返回主菜单，不卡在死掉的通关界面。
+- **无求解器时显式提示**：结论的 state 里 `combatSolverAvailable=false` 时，`adv_next` 回执带 `hint`「战斗没有求解器，出牌得你自己来」，不让 agent 干等。
+
 ## 已知边界
 
 - 游戏版本绑得紧（目前编译了 v0.113.0 / v0.114.0 两个变体，loader 自动挑匹配的；换更大的版本要重新编译并核对反射用的类型名）。
