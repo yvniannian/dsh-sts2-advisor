@@ -170,11 +170,15 @@ export function apply(ctx, rawConfig) {
     'Wait for the next locally-computed recommendation from the game-side mod. ' +
     'Returns a compact conclusion only — situation summary, candidate options with scores and notes. ' +
     'Read them, choose one option yourself, then call adv_choose. ' +
-    'Bound with timeout_seconds; returns {waiting:true} when nothing arrived in time.',
+    'Combat fights are played automatically by the in-game solver and are FAST: most finish ' +
+    'within ~5s, hard ones ~5-15s, never above 30s. While a fight runs this returns ' +
+    '{waiting:true,reason:"already_served"}. When you see that, just poll again with a SHORT ' +
+    'timeout_seconds (15 is enough) — never sleep or wait a long time; the next real decision ' +
+    'appears the moment the fight ends. Bound with timeout_seconds; returns {waiting:true} on timeout.',
     {
       timeout_seconds: {
         type: 'integer',
-        description: 'How long to wait for a recommendation (1-55, default 25).',
+        description: 'How long to wait for a recommendation (1-55, default 25; use 15 while a fight is auto-resolving).',
       },
     },
     { bridge, timeoutMs: 60000 },

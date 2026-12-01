@@ -61,7 +61,7 @@ dotnet build AiTeammate.csproj `
    - 若游戏真 mods 里已有 AiTeammate，先备份或改名，别直接覆盖。
    - 依赖 STS2-RitsuLib，游戏里已装。
 3. 启动游戏，进设置把 **Agent Bridge 开关打开**（`EnableAgentBridge` 默认 **false**，不开就连不上）。端口默认 26333，`AllowActions` 默认 true。
-4. 保持 SpireStrategist 开启——它是结论的数据源。局内战斗出牌**必须**装一个战斗求解器：**XiaoSpireHint（小小姐的战斗提示）或 CombatSolver 二选一**，否则战斗没人打。CombatSolver 深层战斗可能卡 round1；XiaoSpireHint 快但只支持 A0–A10。
+4. 保持 SpireStrategist 开启——它是结论的数据源。局内战斗出牌**必须**装一个战斗求解器：**XiaoSpireHint（小小姐的战斗提示）或 CombatSolver 二选一**，否则战斗没人打。CombatSolver 1.0.6（Rust 内核）很快：战斗一开始就算完并自动出牌，普通战几秒、精英/Boss 约 15 秒、上限 30 秒；旧版 0.51.3 慢且深层可能卡 round1。XiaoSpireHint 快但只支持 A0–A10。战斗期间 `adv_next` 返回 `waiting:true`，agent 用短超时（15）马上再轮询，不要久等。
 
 ## 协议
 

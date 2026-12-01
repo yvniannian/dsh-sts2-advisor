@@ -15,8 +15,8 @@
 ## 实测表现
 
 - 一局三幕全通（含两个 Boss）：**约 30M token / 1.5 小时**。
-- 战斗求解器：普通战斗 5–10 秒，精英 / Boss 30–40 秒，算完自动出牌。
-- 优化后机械步骤全部自动化，不占 agent 的往返：领金币/药水、开卡牌奖励、跳过选牌、离开奖励界面、开/领宝箱、单节点地图自动前进、通关结算自动前进。只有真正的分叉口和取舍点才交给 agent。
+- 战斗求解器（CombatSolver 1.0.6 起用 Rust 内核，很快）：战斗一开始就算完并自动出牌；普通战几秒内、有复杂战损约 5 秒、精英 / Boss 也就 15 秒左右，上限不超过 30 秒。战斗期间 `adv_next` 会返回 `{"waiting":true,"reason":"already_served"}`——**这时别 sleeps 久等，用短 `timeout_seconds`（15 就够）立刻再轮询**，战斗一结束下一个真决策点就出来了。
+- 优化后机械步骤全部自动化，不占 agent 的往返：领金币/药水、开卡牌奖励、跳过选牌、离开奖励界面、开/领宝箱、单节点地图自动前进、通关结算自动前进。只有真正的分叉口和取舍点才交给 agent。战斗不归 agent 管，也不要为它等待太久。
 
 ## 两个组件
 
@@ -79,10 +79,10 @@
 | STS2-RitsuLib | 0.6.11 | 共享 mod 框架库，AiTeammate 底座依赖 | 必需 |
 | SpireStrategist | 0.6.87 | 主推荐源（选牌/路线/事件/营火/商店），懂流派 | 必需 |
 | CardProbMod | 1.0.0 | 卡牌胜率评分，抓牌时的辅助信息 | 可选 |
-| CombatSolver | 0.51.3 | 战斗路线异步求解、自动出牌 | 二选一 |
+| CombatSolver | 1.0.6（Rust 内核；旧版 0.51.3 也可用但慢） | 战斗路线异步求解、自动出牌，很快 | 二选一 |
 | XiaoSpireHint | 0.1.32 | 战斗提示/求解，仅支持 A0–A10，速度更快 | 二选一 |
 
-CombatSolver 和 XiaoSpireHint 用其中一个即可。注意 CombatSolver 在深层战斗可能卡在 round1 不动；XiaoSpireHint 快但只到 A10。
+CombatSolver 和 XiaoSpireHint 用其中一个即可。战斗都很快：战斗一开始就算完并自动出牌，普通战几秒、精英/Boss 约 15 秒，上限 30 秒。战斗期间 `adv_next` 返回 `waiting:true`，用短超时（15）马上再轮询，不要久等。旧版 CombatSolver 曾卡在 round1，1.0.6 已解决；XiaoSpireHint 快但只到 A10。
 
 运行环境：DSH ≥ 0.2.3-alpha.2、Node.js ≥ 22（DSH 自带）、dotnet SDK 10（编译 mod，目标 net9.0）。
 

@@ -21,6 +21,8 @@
 
 廿侧的循环就一句：`adv_next` 拿结论 → 挑一个 → `adv_choose` 发回去。战斗出牌不经过廿。
 
+战斗很快（求解器 1.0.6 Rust 内核：普通战几秒、精英/Boss 约 15 秒、上限 30 秒）。战斗期间 `adv_next` 返回 `{"waiting":true,"reason":"already_served"}`，这时**不要久等**——用短 `timeout_seconds`（15 就够）立刻再轮询，战斗一结束下一个决策点就冒出来。
+
 ## 推荐结论格式（adv_next 返回的 text）
 
 游戏侧 mod 把结论编码成一行 JSON 字符串，放在 `result.text` 里：
