@@ -1,6 +1,6 @@
 # dsh-sts2-advisor-mod
 
-给《杀戮尖塔 2》（当前仅支持 v0.113.0）用的桥接 mod，配合 `../dsh-sts2-advisor/` 这个 DSH 插件。
+给《杀戮尖塔 2》（支持 v0.113.0 / v0.114.0，loader 按游戏版本自动挑变体）用的桥接 mod，配合 `../dsh-sts2-advisor/` 这个 DSH 插件。
 
 分工：SpireStrategist 在本地把「候选 + 评分 + 推荐 key」算好，原子写到 `latest-decision.json`；本 mod 读那份结论喂给 DSH 的廿（`adv_next`）；廿看一眼做取舍，用一个 index 回传（`adv_choose`），本 mod 转成游戏自己的 `sts2_choose` 动作打回去。廿不读原始盘面、不逐张推理、不出牌。战斗交给 XiaoSpireHint 或 CombatSolver（二选一）自动打。
 
@@ -44,14 +44,15 @@ cd D:\ds工作区2\dsh-sts2-advisor-mod
 dotnet build AiTeammate.csproj `
   -p:Sts2Path="A:\YX\Slay the Spire 2" `
   -p:ModsPath="D:\ds工作区2\_build\mods" `
-  -p:RitsuLibOffline=true -p:PckPackerEnabled=false
+  -p:RitsuLibOffline=true -p:PckPackerEnabled=false -p:VariantTarget=0.114.0
 ```
 
+- `-p:VariantTarget`：编译目标游戏版本，不传则自动读游戏 `release_info.json`；多版本分别编译会累加到 `lib/<版本>/`，loader 自动挑。
 - `-p:RitsuLibOffline=true`：用游戏自带 STS2-RitsuLib，不联网还原。
 - `-p:PckPackerEnabled=false`：本机缺 .NET 9 运行时，跳过本地化 PCK 打包（非必需）。
 - **务必把 ModsPath 指向隔离目录**，否则 `CopyToModsFolderOnBuild` 会覆盖游戏真 mods。
 
-产物落在 `_build/mods/AiTeammate/`：loader `AiTeammate.dll`、`AiTeammate.json`、`lib/0.113.0/AiTeammate.Content.dll`、`ai-teammate-variants.manifest`。
+产物落在 `_build/mods/AiTeammate/`：loader `AiTeammate.dll`、`AiTeammate.json`、`lib/0.113.0/AiTeammate.Content.dll`、`lib/0.114.0/AiTeammate.Content.dll`（两个版本变体各带 `compat-target.txt`）、`ai-teammate-variants.manifest`。loader 会按当前游戏版本挑 compatTarget ≤ 游戏版本的最新变体。要单独编某一版加 `-p:VariantTarget=0.114.0`（不传则自动读 `release_info.json`）。
 
 ## 安装
 
@@ -86,6 +87,6 @@ adv_next 给的 index 一律对齐到游戏 snapshot options 的顺序，adv_cho
 
 ## 前置
 
-- 游戏 v0.113.0（mod 内有 `compat-target.txt` 与 `NativeApi.MatchesGame` 硬校验）。
+- 游戏 v0.113.0 或 v0.114.0（每个变体目录有 `compat-target.txt`；SpireStrategist 内有 `NativeApi.MatchesGame` 硬校验，换更大版本要重新核对反射类型名）。
 - dotnet SDK 10（本机 10.0.404 可用，编译目标 net9.0）。
 - SpireStrategist 写结论的路径：`%APPDATA%/SlayTheSpire2/SpireStrategist/latest-decision.json`。

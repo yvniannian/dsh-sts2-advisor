@@ -72,7 +72,7 @@
 
 ## 前置 mod / 环境
 
-游戏侧必须装这几个（游戏版本 v0.113.0）：
+游戏侧必须装这几个（支持 v0.113.0 / v0.114.0，loader 按游戏版本自动挑变体）：
 
 | 前置 | 版本 | 作用 | 必需 |
 | --- | --- | --- | --- |
@@ -111,18 +111,19 @@ cd dsh-sts2-advisor-mod
 dotnet build AiTeammate.csproj \
   -p:Sts2Path="<你的游戏目录>" \
   -p:ModsPath="<一个隔离的编译输出目录>" \
-  -p:RitsuLibOffline=true -p:PckPackerEnabled=false
+  -p:RitsuLibOffline=true -p:PckPackerEnabled=false -p:VariantTarget=0.114.0
 ```
 
 - `RitsuLibOffline=true`：用游戏自带 RitsuLib，不联网还原。
 - `PckPackerEnabled=false`：本机缺 .NET 9 运行时，跳过本地化 PCK 打包（非必需）。
+- `VariantTarget`：要编译哪个游戏版本的变体；不传会读游戏 `release_info.json` 自动检测。多版本可分别编译，产物按 `lib/<版本>/` 分目录，loader 自动挑匹配的一个。
 - `ModsPath` 务必指向隔离目录，否则编译会自动覆盖游戏真 mods。
 
 插件侧自检：`cd dsh-sts2-advisor && npm run check`（node --check + node --test，协议测试用内存假 TCP 桥，游戏没开也能跑）。
 
 ## 已知边界
 
-- 游戏版本绑得紧（v0.113.0，mod 内有硬校验），升级 mod 要重新核对反射用的类型名。
+- 游戏版本绑得紧（目前编译了 v0.113.0 / v0.114.0 两个变体，loader 自动挑匹配的；换更大的版本要重新编译并核对反射用的类型名）。
 - 卡包二选一（`bundle_select`）这类界面 SpireStrategist 不出推荐，会返回 `waiting`，由 agent 自己看牌选。
 - 污浊药水投掷给商人换钱需要拖拽（`sts2_drag`），目前没有这个工具。
 - 机械步骤已自动化，但版本更新导致游戏界面结构变化时，个别步骤可能需要重新适配。

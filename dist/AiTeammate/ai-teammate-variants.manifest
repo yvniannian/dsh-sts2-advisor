@@ -6,6 +6,12 @@
       "directory": "lib/0.113.0",
       "assembly": "AiTeammate.Content.dll",
       "sha256": "a3b140e9f7c5af47ccf7837db98fb815cd600a5fce847ac37d30c004a89fc1cd"
+    },
+    {
+      "compatTarget": "0.114.0",
+      "directory": "lib/0.114.0",
+      "assembly": "AiTeammate.Content.dll",
+      "sha256": "75bb92bf4d97e8c043e0f1ad555ebe333fd9c3acb441dab5d4c9dab2f4d83ce4"
     }
   ]
 }
