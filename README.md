@@ -65,7 +65,7 @@
 按借鉴程度列，全部致谢：
 
 - [YuWan886/dsh-sts2](https://github.com/YuWan886/dsh-sts2)（MIT）——桥接传输层的来源。插件的 `lib/bridge.js` 逐字抄自这里，只把 `call` 名和工具集换成「只看结论」那一套。原插件 33 个工具里只保留喂结论和取舍，读原始盘面、逐张出牌、自动接管整局的全砍掉。
-- [YuWan886/STS2-AiTeammate](https://github.com/YuWan886/STS2-AiTeammate)（MIT）——桥接 mod 的底座。**本 mod 是整个项目原样搬来的完整副本，只改了 7 个文件**：新增 `AgentAdvisorTools.cs`，改 `AgentToolExecutor.cs` / `AgentActions.cs` / `AgentSnapshot.cs` / `AiSettings.cs` / `AiSettingsPage.cs` / `README.md`。其余代码、patch、资源、本地化、构建脚本全部沿用上游，保留其 MIT 授权（mod 目录的 `LICENSE`，署名 YuWan_SAMA）。意味着上游自带的常驻 Harmony patch 也一并带进来了——见「已知边界」里和战斗求解器的潜在冲突。
+- [YuWan886/STS2-AiTeammate](https://github.com/YuWan886/STS2-AiTeammate)（MIT）——桥接 mod 的底座。**本 mod 是整个项目原样搬来的完整副本，只改了 8 个文件**：新增 `AgentAdvisorTools.cs`，改 `AgentToolExecutor.cs` / `AgentActions.cs` / `AgentSnapshot.cs` / `RoomPatches.cs` / `AiSettings.cs` / `AiSettingsPage.cs` / `README.md`。其余代码、patch、资源、本地化、构建脚本全部沿用上游，保留其 MIT 授权（mod 目录的 `LICENSE`，署名 YuWan_SAMA）。意味着上游自带的常驻 Harmony patch 也一并带进来了——`RoomPatches.cs` 的改动正是为了修其中一个 patch 和战斗求解器的丢牌冲突（见「已知边界」）。
 - [Abstruck-Studio/dsh-sts2](https://github.com/Abstruck-Studio/dsh-sts2)——塔2 完整方案。借鉴了它的假商人接货架写法（`NFakeMerchant` 反射调私有 `OpenInventory`）、跳过卡牌奖励真关屏（`OnAlternateRewardSelected` 沿继承链反射）、以及奖励屏 `picks:[]` 真关屏的思路。
 - [ouya-1/dsh-SpireLink](https://github.com/ouya-1/dsh-SpireLink)——塔1 方案（ModTheSpire / Java）。借鉴了它的不变式「每个界面至少有一个退出动作，绝不静默返回空」、宝箱 `open_chest` 唯一动作、商店/选牌「净化一击式」选完即关屏。塔1 没有假商人，这部分没搬。
 - BV1ugWi61Ehi（B站视频）——最初的分工参照：本地 `solver.py` 算、agent 读结论。思路沿用，但没扒它的 solver（那是塔1的）。
@@ -127,7 +127,7 @@ dotnet build AiTeammate.csproj \
 - 卡包二选一（`bundle_select`）这类界面 SpireStrategist 不出推荐，会返回 `waiting`，由 agent 自己看牌选。
 - 污浊药水投掷给商人换钱需要拖拽（`sts2_drag`），目前没有这个工具。
 - 机械步骤已自动化，但版本更新导致游戏界面结构变化时，个别步骤可能需要重新适配。
-- **战斗求解器丢牌异常卡顿**：上游 AiTeammate 自带常驻 Harmony patch（尤其 RoomPatches 的手牌 parking），会和战斗求解器（CombatSolver 1.0.6）的丢牌选牌通路冲突——求解器选中要丢的牌，patch 把选择状态还原，丢牌没落地，求解器反复重试就卡住。我们新增的 adv_* 取数不加 patch、不碰战斗，冲突来自一起搬来的上游 patch（我们没用它们，但它们在战斗流程里 hook）。未装本 mod 前无此问题。需要时把 AiTeammate 手牌相关 patch 单独关掉即可验证/解决。
+- **战斗求解器丢牌异常卡顿（已修）**：根因是上游 `FromHandAiPatch` 在 dsh 持续调桥（`AgentWatching=true`）时，把战斗里的手牌选择 park 成没人应答的 `hand_select` 决策，抢了求解器丢牌要用的同一个 `CardSelectCmd.FromHand` 通路，求解器反复重试就卡住。修法：在 `FromHandAiPatch.Prefix` 开头加 `if (CombatManager.Instance.IsInProgress) return true;`，战斗中的手牌选择直接放行给原版 UI。战斗外的删牌/升卡/变牌走 `FromDeck*` 通路，仍照常 park 给 agent，不受影响。未装本 mod 前无此问题。已编译部署，待实战验证。
 
 ## 许可
 

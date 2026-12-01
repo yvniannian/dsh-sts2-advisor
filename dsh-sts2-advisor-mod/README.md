@@ -8,16 +8,17 @@
 
 ## 来源与改动
 
-**本目录是 YuWan886/STS2-AiTeammate（MIT）的完整副本**——整个项目原样搬来，不是只取桥接层。原项目版权归 YuWan_SAMA 及贡献者所有，保留其 MIT 授权（见 `LICENSE`）。我们**没有重写底座**，只在这个副本上做了本地改动，一共 7 个文件（6 改 1 增）：
+**本目录是 YuWan886/STS2-AiTeammate（MIT）的完整副本**——整个项目原样搬来，不是只取桥接层。原项目版权归 YuWan_SAMA 及贡献者所有，保留其 MIT 授权（见 `LICENSE`）。我们**没有重写底座**，只在这个副本上做了本地改动，一共 8 个文件（7 改 1 增）：
 
 - `AiTeammateCode/Agent/AgentAdvisorTools.cs`（新增）：adv_* 四个 call 的实现，四种结论的取数与对账。
 - `AiTeammateCode/Agent/AgentToolExecutor.cs`（改）：`ExecuteAsync` switch 加 `adv_ping`/`adv_next`/`adv_note`/`adv_choose`，无决策机械步骤折进 `adv_next`，落回后自动扫 proceed。
 - `AiTeammateCode/Agent/AgentActions.cs`（改）：skip 真关屏、商店开/关货架、假商人购买等动作分派。
 - `AiTeammateCode/Agent/AgentSnapshot.cs`（改）：假商人货架识别、每界面退出动作。
+- `AiTeammateCode/Patches/RoomPatches.cs`（改）：修战斗求解器丢牌冲突（见下）。
 - `AiTeammateCode/Settings/AiSettings.cs`、`AiSettingsPage.cs`（改）：游玩版两个开关 `SuppressRecommended`/`HideScores`。
 - `README.md`（改）：本文档。
 
-其余代码、patch、资源、本地化、构建脚本全部来自上游，未作改动。这意味着上游自带的常驻 Harmony patch（含手牌 parking 那几个）也一并带进来了——我们没用它们，但它们仍在战斗流程里 hook，可能与战斗求解器产生冲突（见总说明 README 的已知边界）。
+其余代码、patch、资源、本地化、构建脚本基本沿用上游，只额外改了 `RoomPatches.cs` 的 `FromHandAiPatch`：战斗中（`CombatManager.Instance.IsInProgress`）直接放行手牌选择给原版 UI，不再 park 成 `hand_select` 决策——否则会抢战斗求解器丢牌要用的 `FromHand` 通路、把它变成没人应答的挂起决策，求解器就卡住反复重试。战斗外的删牌/升卡/变牌走 `FromDeck*`，仍照常 park 给 agent。上游其余常驻 Harmony patch 原样保留。
 
 我们新增的取数**不加 Harmony patch**，靠反射读游戏里已经加载的推荐数据，所以重启时机无所谓。四种决策的取数路径：
 

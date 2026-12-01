@@ -1357,6 +1357,14 @@ public static class FromHandAiPatch
         var manager = AiTeammateManager.Instance;
         if (!manager.IsInitialized) return true;
 
+        // Combat hand picks (discard / exhaust / etc.) belong to the in-game battle solver, not to
+        // the agent. Parking them here hijacks the solver's own CardSelectCmd.FromHand call: the
+        // discard is turned into a hand_select decision nobody answers, so the solver retries
+        // forever and the turn stalls. Let the vanilla path run during combat; FromHand is only
+        // used for combat hands, so this removes the conflict without touching out-of-combat
+        // deck selection (upgrade / removal / transform still park for the agent).
+        if (CombatManager.Instance.IsInProgress) return true;
+
         // dsh owns the local player: never open the vanilla hand-selection UI (it soft-locks),
         // park a hand_select decision for the external agent instead.
         if (DshHandSelect.AppliesTo(player))
