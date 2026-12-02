@@ -209,6 +209,12 @@ internal static class AgentToolExecutor
     // ---- Snapshot cache for detail=delta -----------------------------------
 
     private static readonly Lock SnapshotSync = new();
+
+    // The shop auto-open is once-per-shop, not once-per-sweep. Without this, leaving a shop
+    // makes the next sweep see a fresh "open_shop" option and open the shelf right back up:
+    // close -> sweep opens -> close -> sweep opens, forever. Keyed by floor:room so the next
+    // shop (different floor) still opens itself once.
+    private static string? _shopAutoOpenedKey;
     private static JsonObject? _lastSnapshotJson;
 
     private static void RememberSnapshot(AgentSnapshot snapshot)
@@ -653,8 +659,14 @@ internal static class AgentToolExecutor
             // A shop starts with its shelf closed ("打开商店" / "离开商店"). Opening the shelf is
             // purely mechanical — the real decision is which goods to buy, which TryShopPreview
             // serves once the shelf is open. Open it automatically so adv_next lands on the goods.
+            //
+            // ONCE per shop only. If we opened it again on every sweep, leaving the shop would
+            // immediately reopen the shelf (close -> sweep opens -> close -> ...) and the visit
+            // would never end. Keyed by floor:room so a later shop still auto-opens.
             if (snap.Phase == "shop" && snap.Actionable && snap.Json["options"] is JsonArray shopOpts)
             {
+                var shopRun = snap.Json["run"];
+                var shopKey = $"{shopRun?["floor"]?.GetValue<int>()}:{shopRun?["room"]?.GetValue<string>()}";
                 var openIndex = -1;
                 for (var oi = 0; oi < shopOpts.Count; oi++)
                 {
@@ -662,7 +674,7 @@ internal static class AgentToolExecutor
                     if (k.Equals("open_shop", StringComparison.OrdinalIgnoreCase))
                     { openIndex = shopOpts[oi]?["index"]?.GetValue<int>() ?? oi; break; }
                 }
-                if (openIndex >= 0)
+                if (openIndex >= 0 && shopKey != _shopAutoOpenedKey)
                 {
                     var opened = await RunActionAsync("sts2_choose", new JsonObject { ["index"] = openIndex }, ct);
                     swept.Add(new JsonObject
@@ -672,6 +684,32 @@ internal static class AgentToolExecutor
                         ["ok"] = !opened.IsError,
                     });
                     if (opened.IsError)
+                        break;
+                    _shopAutoOpenedKey = shopKey;
+                    continue;
+                }
+                // Shelf is deliberately closed on this shop now (we already auto-opened it once).
+                // That means we are on our way out — click the leave option so one call actually
+                // leaves instead of handing back a shop that still needs another proceed.
+                if (openIndex >= 0 && shopKey == _shopAutoOpenedKey)
+                {
+                    var leaveIndex = -1;
+                    for (var li = 0; li < shopOpts.Count; li++)
+                    {
+                        var lk = shopOpts[li]?["kind"]?.GetValue<string>() ?? "";
+                        if (lk.Equals("proceed", StringComparison.OrdinalIgnoreCase))
+                        { leaveIndex = shopOpts[li]?["index"]?.GetValue<int>() ?? li; break; }
+                    }
+                    if (leaveIndex < 0)
+                        break;
+                    var left = await RunActionAsync("sts2_choose", new JsonObject { ["index"] = leaveIndex }, ct);
+                    swept.Add(new JsonObject
+                    {
+                        ["phase"] = "shop",
+                        ["detail"] = left.Text,
+                        ["ok"] = !left.IsError,
+                    });
+                    if (left.IsError)
                         break;
                     continue;
                 }
