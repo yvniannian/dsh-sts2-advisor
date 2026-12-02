@@ -133,6 +133,7 @@ dotnet build AiTeammate.csproj \
 - **商店 index 会重排**：situation 里注明「每次购买后货架 index 会重排，买入后请重新 adv_next 取最新编号」。
 - **第三幕通关自动收尾**：结算 / 建筑师结局界面自动推进；没有活的「继续」按钮时自动 `sts2_quit_to_menu` 返回主菜单，不卡在死掉的通关界面。
 - **无求解器时显式提示**：结论的 state 里 `combatSolverAvailable=false` 时，`adv_next` 回执带 `hint`「战斗没有求解器，出牌得你自己来」，不让 agent 干等。
+- **商店出不去（假成功死循环，已修）**：买完东西后 `sts2_proceed` 一直回 `Closed shop inventory` 却走不掉。根因是关货架时点 `%BackButton`，而购买触发的 `BlockInput()` 会把这个按钮禁用，点 disabled 按钮没反应、`IsOpen` 永远 true。修法：关货架直接调 public 的 `invNode.Call("Close")`（不看按钮状态），若仍开着再 `UnblockInput()` + 点货架自己的 back 兜底，最后校验 `IsOpen`——还开着就报失败，绝不假成功。
 
 ## 已知边界
 

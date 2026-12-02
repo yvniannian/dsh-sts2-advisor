@@ -1563,14 +1563,28 @@ internal static class AgentActions
     private static AgentActionResult ProceedShop()
     {
         var invNode = AgentSnapshotBuilder.GetActiveMerchantInventory();
-        var owner = invNode != null ? FindMerchantOwner(invNode) : null;
 
-        if (invNode != null && invNode.IsOpen && owner != null)
+        if (invNode != null && GodotObject.IsInstanceValid(invNode) && invNode.IsOpen)
         {
-            var back = UiHelper.FindFirst<NBackButton>(owner);
-            if (back == null)
-                return Fail("Could not find the shop back button.");
-            back.ForceClick();
+            // Shelf is open and must be closed before we can leave. ForceClick on the
+            // %BackButton is unreliable: a purchase runs BlockInput() (which disables the
+            // button), or the shelf stops being the active screen and OnActiveScreenUpdated
+            // disables it; UnblockInput() does not always follow. Clicking a disabled button
+            // does nothing, IsOpen stays true, and we return "Closed shop inventory" forever.
+            // Close() is a public Godot method that flips IsOpen directly and ignores the
+            // button's enabled state — call it, then verify (never report a fake success).
+            invNode.Call("Close");
+            if (invNode.IsOpen)
+            {
+                // Fallback: unblock input and click the shelf's OWN back button (not a
+                // generic FindFirst over the whole merchant subtree).
+                invNode.Call("UnblockInput");
+                var back = invNode.GetNodeOrNull<NBackButton>("%BackButton");
+                if (back != null)
+                    back.ForceClick();
+            }
+            if (invNode.IsOpen)
+                return Fail("Tried to close the shop shelf but it is still open.");
             return new AgentActionResult(true, "Closed shop inventory", 700);
         }
 
