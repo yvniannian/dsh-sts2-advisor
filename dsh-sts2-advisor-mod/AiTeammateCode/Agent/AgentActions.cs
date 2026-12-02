@@ -841,7 +841,7 @@ internal static class AgentActions
             "rest" => ChooseRest(index),
             "target_select" => ChooseTarget(index),
             "event" => ChooseEvent(index),
-            "shop" => ChooseShop(index),
+            "shop" => ChooseShop(index, ReadShopEntryId(args)),
             "bundle_select" => ChooseBundle(index),
             "crystal_sphere" => ChooseCrystalSphere(index),
             "card_select" => index is >= 0
@@ -1291,7 +1291,29 @@ internal static class AgentActions
         return new AgentActionResult(true, $"Switched to {(small ? "small" : "big")} divination", 300);
     }
 
-    private static AgentActionResult ChooseShop(int? index)
+    /// <summary>
+    /// Optional stable shop entry id. Buying removes an entry from the stocked list, so every
+    /// index behind it shifts by one — an index read before a purchase buys the wrong thing.
+    /// The id never shifts, so it is the safe way to buy more than once per visit.
+    /// 每买一次 index 整体前移，entry_id 不会。
+    /// </summary>
+    private static uint? ReadShopEntryId(JsonObject args)
+    {
+        try
+        {
+            if (args["entry_id"] is not { } node)
+                return null;
+            var raw = node.GetValue<long>();
+            return raw < 0 ? null : (uint)raw;
+        }
+        catch
+        {
+            try { return uint.TryParse(args["entry_id"]?.GetValue<string>(), out var v) ? v : null; }
+            catch { return null; }
+        }
+    }
+
+    private static AgentActionResult ChooseShop(int? index, uint? entryId = null)
     {
         if (!TryLocalPlayer(out _, out _, out var error))
             return Fail(error);
@@ -1319,6 +1341,22 @@ internal static class AgentActions
             return Fail("The merchant inventory is not ready.");
 
         var entries = inventory.AllEntries.Where(e => e.IsStocked).ToList();
+
+        // Prefer the stable id: it survives the renumbering that a purchase causes.
+        // 优先按 entry_id 买，它不随购买前移。
+        if (entryId is { } wanted)
+        {
+            var byId = inventory.AllEntries.FirstOrDefault(e => e.Id == wanted);
+            if (byId == null)
+                return Fail($"No shop entry with id {wanted}; call sts2_state for the current shelf.");
+            if (!byId.IsStocked)
+                return Fail($"Shop entry id {wanted} ({AgentSnapshotBuilder.ShopLabel(byId)}) is already sold out.");
+            if (!byId.EnoughGold)
+                return Fail($"Not enough gold ({byId.Cost} required) for {AgentSnapshotBuilder.ShopLabel(byId)}.");
+            _ = BuyAsync(byId, inventory);
+            return new AgentActionResult(true, $"Buying {AgentSnapshotBuilder.ShopLabel(byId)}", 800);
+        }
+
         // The last enumerated option is "leave the shop". 最后一个选项是离开。
         if (index is not { } i || i < 0 || i >= entries.Count)
             return ProceedShop();

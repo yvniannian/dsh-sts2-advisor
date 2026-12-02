@@ -44,7 +44,7 @@
 - **地图路线**：SpireStrategist 不落盘，反射调它自己的 `RouteAdapter.Preview` 现算，按 `(col,row)` 对齐到游戏地图节点 index。
 - **升卡 / 删牌 / 变牌**：SpireStrategist 只写进 session 的 `selection_advice` jsonl，读最近记录，按卡名对齐到游戏牌位 index（直接按序号会升错卡；重名牌按同名出现次序逐个配对）。
 - **卡牌评分**：反射读 CardProbMod 的 `CardDatabase.Data`，作为抓牌选项的补充信息。SpireStrategist 懂流派、是主推荐；CardProbMod 只是全角色通用胜率表，没有流派概念，只作辅助。
-- **商店**：读 SpireStrategist 的 `shop_preview`，按「卡名 + 类型」对到货架格位。
+- **商店**：读 SpireStrategist 的 `shop_preview`，按「卡名 + 类型」对到货架格位；条目带稳定 `entry_id` 和效果说明。
 - **开局菜单**：直接读原版主菜单 / 选角色 / 大厅的 options，没有评分，由 agent 自己挑角色和进阶。
 
 统一结论格式：`{id, kind, situation, options:[{index,label,score,note,key}], recommended}`。无新结论返回 `{"waiting":true}`。
@@ -139,7 +139,9 @@ dotnet build AiTeammate.csproj \
 - **超时语义**：`adv_choose` 等待下一次可操作超时时，回执带 `committed:true` + `state_unknown:true`，明确告诉调用方「动作已下发、只是后续状态没等到」，不用再猜。
 - **`map_empty` 结构化**：地图没有可走节点时除 notes 外，快照带 `blocked_by:"map_empty"` 和 `retry:"sts2_wait"`。
 - **跨存档保护**：SpireStrategist 把结论写在一份全局 `latest-decision.json`，别的存档会覆盖它。现在读结论前先比对角色 / 幕 / 进阶 / 楼层，对不上就返回 `decision_stale`「这不是当前局的推荐」，不递错误局势。
-- **商店 index 会重排**：situation 里注明「每次购买后货架 index 会重排，买入后请重新 adv_next 取最新编号」。
+- **商店 index 会漂移，改用 `entry_id`**：快照列货架是「只要还有货的条目」，买掉一项它就从列表里消失，后面所有 `index` 整体前移一格——按旧编号点会买错东西。游戏本身给每个条目分配了稳定编号（`MerchantEntry.Id`，`MerchantInventory.Setup()` 一次性编号，购买不改），现在暴露成 `options[].entry_id`；`sts2_choose {entry_id:N}` / `adv_choose {entry_id:N}` 都支持按它买，买多次也不会错位。
+- **商店条目带效果说明**：以前只有 `label: "relic: 节日拉炮 [201 gold]"`，agent 只能比价格，看不出值不值得买。现在每个条目带 `detail`——遗物/药水给 `DynamicDescription`，卡牌给卡面全文加词缀侧边栏，删牌给固定说明。
+- **控制字符**：游戏本地化文本里夹着 `\u000B`/`\uFEFF` 之类字符，`CleanText` 原来只清 `\s`（.NET 正则不覆盖这些），原样进 JSON 会让调用方 `JSON.parse` 崩在 `Bad control character`。现在先统一替换成空格。
 - **第三幕通关自动收尾**：结算 / 建筑师结局界面自动推进；没有活的「继续」按钮时自动 `sts2_quit_to_menu` 返回主菜单，不卡在死掉的通关界面。
 - **无求解器时显式提示**：结论的 state 里 `combatSolverAvailable=false` 时，`adv_next` 回执带 `hint`「战斗没有求解器，出牌得你自己来」，不让 agent 干等。
 - **商店出不去（两次修，根因不同）**：买完东西后 `sts2_proceed` 一直回 `Closed shop inventory` 却走不掉。

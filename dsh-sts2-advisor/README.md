@@ -28,7 +28,7 @@
 | 工具 | 什么时候调 | 它替你做了什么 | 你只管 |
 |---|---|---|---|
 | `adv_status` | 开局第一下，或怀疑游戏断了 | 连一下桥，返回 CONNECTED / NOT CONNECTED | 看连没连上 |
-| `adv_next` | 每次轮到廿做决定（选牌/路线/事件/营火/商店/开局） | 返回一条精简结论：局面一句、候选 `options[{index,label,score,note}]`；**调用前已把无决策的机械步骤全扫完**，列在 `swept` 里 | 读结论，**自己挑一个** index |
+| `adv_next` | 每次轮到廿做决定（选牌/路线/事件/营火/商店/开局） | 返回一条精简结论：局面一句、候选 `options[{index,label,score,note}]`（商店另带 `entry_id` 稳定编号与 `detail` 效果说明）；**调用前已把无决策的机械步骤全扫完**，列在 `swept` 里 | 读结论，**自己挑一个** index（商店可挑 `entry_id`） |
 | `adv_choose` | 拿到结论、挑好之后 | 把选择发给游戏执行，随后**自动继续扫**到下一个真决策点；回执里 `swept` 列着它替你走过的步骤，`recommended_*` / `score_delta` 事后告诉廿 mod 本来会选哪个 | 发一次 `{id, choice}`，然后看回执 |
 | `adv_note` | 想记本局构筑/Boss 对策 | mod 侧长期保存 | 写一句 ≤300 字的笔记 |
 
@@ -77,6 +77,8 @@
 
 - `id`：这条推荐的标识。廿 `adv_choose` 时原样带回，mod 用它拒绝过期选择。
 - `kind`：`draft`（抓牌）/ `route`（选路）/ `event`（事件）/ `combat`（战斗，通常自动打不需要廿）/ `reward` / `shop`。
+
+商店结论的每个选项还带两个字段：`entry_id`（游戏分配的稳定编号，买完不会变）和 `detail`（这件东西干什么用——遗物/药水的效果文本、卡牌全文）。买东西用 `entry_id` 比 `index` 稳：每买一次，`index` 会整体前移一格。
 - `situation`：局面一句话，廿不读原始盘面，全靠这句。
 - `options[].note`：mod 给的每个候选的一句话理由。
 - `recommended`：mod 的首选索引；廿可以照抄，也可以自己挑。

@@ -673,6 +673,10 @@ internal static class AgentAdvisorTools
             return false;
 
         var shelf = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        // grid index -> stable MerchantEntry.Id. The id does not shift when a purchase removes
+        // an entry from the stocked list, so the agent can buy repeatedly by id.
+        // 购买后 index 前移，entry_id 不变。
+        var entryIds = new Dictionary<int, long>();
         for (var i = 0; i < grid.Count; i++)
         {
             var label = (grid[i]?["label"]?.GetValue<string>() ?? "").Trim();
@@ -680,6 +684,11 @@ internal static class AgentAdvisorTools
                 continue;
             // ShopLabel appends " [N gold]" to every entry. Strip it before matching against
             // shop_preview names, which carry no price suffix.
+            if (grid[i]?["entry_id"] is { } eidNode)
+            {
+                try { entryIds[i] = eidNode.GetValue<long>(); }
+                catch { try { entryIds[i] = long.Parse(eidNode.GetValue<string>()); } catch { } }
+            }
             var priceBracket = label.LastIndexOf(" [", StringComparison.Ordinal);
             var clean = priceBracket >= 0 ? label.Substring(0, priceBracket).Trim() : label;
             if (clean.StartsWith("card removal", StringComparison.OrdinalIgnoreCase))
@@ -754,14 +763,17 @@ internal static class AgentAdvisorTools
                         var price = c["price"];
                         if (price != null)
                             note = "价 " + price.ToJsonString(AgentJson.Options) + (note.Length > 0 ? "; " + note : "");
-                        options.Add(new JsonObject
+                        var shopOption = new JsonObject
                         {
                             ["index"] = gidx,
                             ["label"] = kind == "remove" ? "card removal" : kind + ": " + name,
                             ["score"] = score,
                             ["note"] = note,
                             ["key"] = key,
-                        });
+                        };
+                        if (entryIds.TryGetValue(gidx, out var entryId))
+                            shopOption["entry_id"] = entryId;
+                        options.Add(shopOption);
                         fp.Append(lookup).Append(':').Append(score.ToString("F2")).Append('|');
                         // Every remove choice shares the one purge slot; whichever is the
                         // recommendation, that slot is the answer.
@@ -791,7 +803,7 @@ internal static class AgentAdvisorTools
                     {
                         ["id"] = id,
                         ["kind"] = "shop",
-                        ["situation"] = "商店 · " + Describe(ReadLatestState()) + " · 每次购买后货架 index 会重排，买入后请重新 adv_next 取最新编号",
+                        ["situation"] = "商店 · " + Describe(ReadLatestState()) + " · 买入可传 entry_id（不随购买前移）；只传 index 的话买完必须重读",
                         ["options"] = options,
                     };
                     result = Finish(shopPayload, options, recommended);
@@ -910,6 +922,8 @@ internal static class AgentAdvisorTools
         var decisionId = "";
         try { decisionId = args["id"]?.GetValue<string>() ?? ""; } catch { }
 
+        long? shopEntryId = null;
+
         // In-memory conclusions (menu / route / selection / shop) do not live in latest-decision.json;
         // their index is already aligned to the live screen, so press it straight through. Only a
         // real journal decision needs its key translated (card:N -> draw index, alternative -> skip).
@@ -926,6 +940,25 @@ internal static class AgentAdvisorTools
         // reopens the card reward and loops). {index} is already aligned for in-memory kinds.
         JsonObject? pending;
         lock (Sync) pending = _pendingFull;
+
+        // A shop purchase can carry a stable entry_id. Read it from the conclusion we served:
+        // buying renumbers every index behind the sold entry, so replaying an index across two
+        // purchases buys the wrong slot. 商店买过一次后 index 会整体前移，entry_id 不会。
+        if (inMemory && pending != null && choice >= 0)
+        {
+            var shopId = pending["id"]?.GetValue<string>() ?? "";
+            if (string.IsNullOrEmpty(decisionId) || decisionId == shopId)
+            {
+                var sOpts = pending["options"] as JsonArray;
+                if (sOpts != null && choice < sOpts.Count && sOpts[choice] is JsonObject so
+                    && so["entry_id"] is { } eid)
+                {
+                    try { shopEntryId = eid.GetValue<long>(); }
+                    catch { try { shopEntryId = long.TryParse(eid.GetValue<string>(), out var v) ? v : null; } catch { } }
+                }
+            }
+        }
+
         if (!inMemory && pending != null)
         {
             var pid = pending["id"]?.GetValue<string>() ?? "";
@@ -956,6 +989,8 @@ internal static class AgentAdvisorTools
         }
 
         var actionArgs = new JsonObject();
+        if (shopEntryId is { } sid)
+            actionArgs["entry_id"] = sid;
         if (key.StartsWith("card:", StringComparison.OrdinalIgnoreCase)
             && int.TryParse(key.Substring(5), out var cardIndex))
         {

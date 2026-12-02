@@ -1070,8 +1070,15 @@ internal static class AgentSnapshotBuilder
             ctx.Options.Add(new JsonObject
             {
                 ["index"] = i,
+                // Stable id assigned by MerchantInventory.Setup() over the full entry list.
+                // Buying does not renumber it, so it survives the index shift caused by
+                // filtering out sold entries. 购买不会改这个号，index 会前移，它不会。
+                ["entry_id"] = entry.Id.HasValue ? JsonValue.Create((long)entry.Id.Value) : null,
                 ["kind"] = entry.GetType().Name,
                 ["label"] = ShopLabel(entry),
+                // Effects, not just the name: without this the agent could only compare prices.
+                // 没有效果说明时，agent 只能比价格，看不出遗物值不值得买。
+                ["detail"] = ShopDetail(entry),
                 ["cost"] = entry.Cost,
                 ["affordable"] = entry.Cost <= player.Gold,
                 ["stocked"] = entry.IsStocked
@@ -1085,7 +1092,7 @@ internal static class AgentSnapshotBuilder
             ["kind"] = "proceed",
             ["label"] = "离开商店"
         });
-        ctx.Notes.Add("Buy with sts2_choose index=<n>; the last option leaves the shop.");
+        ctx.Notes.Add("Buy with sts2_choose index=<n> (or entry_id=<n> — it does not shift after each purchase); the last option leaves the shop. 每买一次 index 会整体前移，entry_id 不会，买完建议直接用 entry_id。");
     }
 
     /// <summary>Find the fake merchant custom event node, if one is on screen.</summary>
@@ -1876,6 +1883,31 @@ internal static class AgentSnapshotBuilder
             });
         }
         return array;
+    }
+
+    /// <summary>
+    /// What a shop entry actually does. Cards carry their full text, relics and potions their
+    /// dynamic description; the shop used to expose only "name [price]". 商店条目原来只有名字和价格。
+    /// </summary>
+    internal static string ShopDetail(MerchantEntry entry)
+    {
+        try
+        {
+            return entry switch
+            {
+                MerchantCardEntry cardEntry => cardEntry.CreationResult?.Card is { } card
+                    ? SafeCardDescription(card)
+                    : "",
+                MerchantRelicEntry relicEntry => SafeLoc(relicEntry.Model?.DynamicDescription, ""),
+                MerchantPotionEntry potionEntry => SafeLoc(potionEntry.Model?.DynamicDescription, ""),
+                MerchantCardRemovalEntry => "Remove one card from your deck. 从牌组移除一张牌。",
+                _ => ""
+            };
+        }
+        catch
+        {
+            return "";
+        }
     }
 
     internal static string ShopLabel(MerchantEntry entry)

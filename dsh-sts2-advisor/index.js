@@ -189,8 +189,11 @@ export function apply(ctx, rawConfig) {
     'appears the moment the fight ends. Bound with timeout_seconds; returns {waiting:true} on timeout. ' +
     'Mechanical steps were already swept before this conclusion — see the "swept" field, so you ' +
     'rarely need to redo them by hand. A bare {"waiting":true} with no reason means the ' +
-    'conclusion was already served (same id); poll again at the next decision. If you want ' +
-    'fine control instead, the low-level sts2_* tools are available too (see adv_status).',
+    'conclusion was already served (same id); poll again at the next decision. ' +
+    'Shop conclusions also carry entry_id and detail: detail is what the item actually does ' +
+    '(relic/potion effect text, card text) so you can judge value, not just price; entry_id is ' +
+    'stable across purchases while options[].index shifts every time you buy something. ' +
+    'If you want fine control instead, the low-level sts2_* tools are available too (see adv_status).',
     {
       timeout_seconds: {
         type: 'integer',
@@ -216,6 +219,13 @@ export function apply(ctx, rawConfig) {
       choice: {
         type: 'integer',
         description: 'The index of the chosen option (from options[].index), or the recommended one.',
+      },
+      entry_id: {
+        type: 'integer',
+        description:
+          'Shop only: the stable options[].entry_id of the item to buy. Prefer this over choice ' +
+          'when buying more than one item — after each purchase every index behind the sold slot ' +
+          'shifts by one, so a re-used index buys the wrong item. entry_id never shifts.',
       },
     },
     { bridge, timeoutMs: 20000 },

@@ -26,7 +26,7 @@
 - 地图路线：它不落盘，反射调它自己的 `RouteAdapter.Preview` 现算，按 `(col,row)` 对齐游戏地图节点 index。
 - 升卡 / 移除选牌：它只写进 session 的 `selection_advice` jsonl，读最近记录、按卡名对齐到游戏牌位 index（直接按序号会升错卡）。
 - 卡牌评分：反射读 CardProbMod 的 `CardDatabase.Data`，作为 draft 选项的补充信息附在 note 里；主推荐仍是 SpireStrategist（它懂流派，CardProbMod 只是全角色通用胜率表）。
-- 商店：反射读 SpireStrategist 的 `shop_preview` 事件（session jsonl），按 卡名+类型 对到货架格位。塔二删牌收益降，note 里会标出删基础牌的偏好。
+- 商店：反射读 SpireStrategist 的 `shop_preview` 事件（session jsonl），按 卡名+类型 对到货架格位。塔二删牌收益降，note 里会标出删基础牌的偏好。每个条目带**稳定 `entry_id`**（`MerchantEntry.Id`，购买不会重新编号）和 **`detail` 效果说明**（遗物/药水 `DynamicDescription`、卡牌卡面全文）；`index` 在每次购买后整体前移，`entry_id` 不会。
 - 开局菜单：直接读 vanilla 主菜单/选角色/大厅的 options（`AgentMenuSupport.TryCapture`），没有评分、由廿自己挑角色和进阶。
 
 按 ta 的四个优化方向补的机械/兜底：
@@ -99,8 +99,8 @@ dotnet build AiTeammate.csproj `
 TCP 127.0.0.1:26333，UTF-8 行分隔 JSON（与 dsh-sts2 完全一致）。请求 `{"id":7,"token":"...","call":"adv_next","args":{...}}`，响应 `{"id":7,"ok":true,"result":{"text":"..."}}`。
 
 - `adv_ping` → `{name,bridge_version,allow_actions,port,adv:true,decision_source}`。
-- `adv_next` → 一条未消费结论 `{id,kind,situation,options:[{index,label,score,note,key}],recommended}`；同一 id 重复取返回 `{"waiting":true}`。kind 映射为 draft/route/event/combat/reward/shop/menu/upgrade/remove/transform/enchant。开启 actions 时，调用前会先把无决策界面扫一遍（领金币/药水、点开卡牌奖励并等它切到选牌页、离开已结束房间、单「继续」界面、开/领宝箱、自动打开商店货架），这些机械步骤列在返回的 `swept` 字段里；战斗界面绝不插手（CombatSolver 管）。跳过卡牌奖励改走游戏自己的入口（反射调 `OnAlternateRewardSelected`），不再出现「显示跳过却没关屏」。
-- `adv_choose` → `{id,choice}`：把廿选的 index 转成 `sts2_choose`。落盘结论里 `card:N` → `index=N`、`alternative:N` → `skip=true`；内存结论（menu-/route-/sel-/shop- 开头的 id）index 已对齐，直接当游戏 index 传。执行后自动再扫一遍机械步骤推到下一决策点。药水栏满时奖励不会卡住——no-op 会被识别并跳过，不替换药水。
+- `adv_next` → 一条未消费结论 `{id,kind,situation,options:[{index,label,score,note,key}],recommended}`；同一 id 重复取返回 `{"waiting":true}`。kind 映射为 draft/route/event/combat/reward/shop/menu/upgrade/remove/transform/enchant。商店选项额外带 `entry_id`（稳定编号）与 `detail`（效果说明）。开启 actions 时，调用前会先把无决策界面扫一遍（领金币/药水、点开卡牌奖励并等它切到选牌页、离开已结束房间、单「继续」界面、开/领宝箱、自动打开商店货架），这些机械步骤列在返回的 `swept` 字段里；战斗界面绝不插手（CombatSolver 管）。跳过卡牌奖励改走游戏自己的入口（反射调 `OnAlternateRewardSelected`），不再出现「显示跳过却没关屏」。
+- `adv_choose` → `{id,choice}`（商店可用 `{id,entry_id}`）：把廿选的 index 转成 `sts2_choose`。落盘结论里 `card:N` → `index=N`、`alternative:N` → `skip=true`；内存结论（menu-/route-/sel-/shop- 开头的 id）index 已对齐，直接当游戏 index 传。商店多买时传 `entry_id` 更稳——买一次后所有 index 会前移一格。执行后自动再扫一遍机械步骤推到下一决策点。药水栏满时奖励不会卡住——no-op 会被识别并跳过，不替换药水。
 - `adv_note` → `{text}`，复用 AgentNotes 长期笔记。
 
 ## 游玩版开关（mod 侧 AiTeammate 设置）
@@ -114,7 +114,7 @@ TCP 127.0.0.1:26333，UTF-8 行分隔 JSON（与 dsh-sts2 完全一致）。请�
 
 ## index 对齐
 
-adv_next 给的 index 一律对齐到游戏 snapshot options 的顺序，adv_choose 直接把 choice 当游戏 index 用。已验证对齐：选牌/draft、rest 的 HEAL/SMITH、route 的节点、`(col,row)`→地图节点。升卡/移除走卡名匹配（`TrySelectionAdvice`），不再用 evaluation 的序号——那个和牌位对不上。重名的牌按「同名出现次序」逐个配对（`slotsByName` + `usedSlots`），打击/防御升卡场景当垃圾让位、删牌/变牌场景优先；已升级的 `X+` 当不同牌。商店按 kind+name 对货架格位，先剥掉 label 的 ` [N gold]` 后缀。
+adv_next 给的 index 一律对齐到游戏 snapshot options 的顺序，adv_choose 直接把 choice 当游戏 index 用。已验证对齐：选牌/draft、rest 的 HEAL/SMITH、route 的节点、`(col,row)`→地图节点。升卡/移除走卡名匹配（`TrySelectionAdvice`），不再用 evaluation 的序号——那个和牌位对不上。重名的牌按「同名出现次序」逐个配对（`slotsByName` + `usedSlots`），打击/防御升卡场景当垃圾让位、删牌/变牌场景优先；已升级的 `X+` 当不同牌。商店按 kind+name 对货架格位，先剥掉 label 的 ` [N gold]` 后缀；货架条目另带稳定 `entry_id`，多买时按它点，别沿用旧 index（买一次就整体前移一格）。
 
 ## 前置
 

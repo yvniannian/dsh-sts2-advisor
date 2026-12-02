@@ -15,6 +15,7 @@ internal static class PromptTextHelper
     private static readonly Regex BbCodeRegex = new(@"\[.*?\]", RegexOptions.Compiled);
     private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
     private static readonly Regex ResourcePathRegex = new(@"res://\S+", RegexOptions.Compiled);
+    private static readonly Regex ControlCharRegex = new(@"[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]", RegexOptions.Compiled);
     private static readonly Regex PlaceholderRegex = new(@"\{[^{}\r\n]+\}", RegexOptions.Compiled);
     private static readonly Regex PlaceholderRootRegex = new(@"\{([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled);
     private static readonly Regex PlaceholderTokenRegex = new(@"\{([A-Za-z_][A-Za-z0-9_-]*)[^{}\r\n]*\}", RegexOptions.Compiled);
@@ -199,7 +200,11 @@ internal static class PromptTextHelper
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
 
-        var cleaned = BbCodeRegex.Replace(text, "");
+        // Control characters that the game's loc tables embed (vertical tab, BOM, bare \u0001..)
+        // are valid in .NET strings but break JSON parsers downstream. \s does not cover them.
+        // 游戏本地化文本里夹带的控制字符会让下游 JSON.parse 直接崩掉。
+        var cleaned = ControlCharRegex.Replace(text, " ");
+        cleaned = BbCodeRegex.Replace(cleaned, "");
         cleaned = ResourcePathRegex.Replace(cleaned, "");
         cleaned = cleaned.Replace("\r", "");
         cleaned = WhitespaceRegex.Replace(cleaned, " ").Trim();
