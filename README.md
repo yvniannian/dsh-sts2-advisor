@@ -27,6 +27,15 @@
 
 传输层是本机 `127.0.0.1:26333` 的 UTF-8 行分隔 JSON（沿用 dsh-sts2 的桥），一行一个请求/响应，token 可选。
 
+## AI 玩家的工具说明与效率
+
+给 AI 玩家两类工具。正常爬塔走前一类最省事；后一类能精细控制，但更费往返。
+
+- **推荐：`adv_*`（结论 + 自动化打包）**：`adv_status` 自检；`adv_next` 取一条本地算好的精简结论（局面一句 + 候选 `options[{index,label,score,note}]`），调用前已自动扫完无决策的机械步骤、列在 `swept`；`adv_choose {id,choice}` 把选择发回执行、随后自动扫到下一个决策点、回执给事后对账；`adv_note {text}` 记本局笔记。
+- **底层：`sts2_*`（AiTeammate 底座自带，效率低一些）**：看局面 `sts2_state` / `sts2_read` / `sts2_screenshot`；做决定 `sts2_choose {index}` / `sts2_decide` / `sts2_select_cards {indices}`；战斗 `sts2_play_cards` / `sts2_play_card` / `sts2_end_turn` / `sts2_use_potion` / `sts2_discard_potion`（战斗自动接管由游戏内求解器负责，不用工具开）；推进领奖 `sts2_proceed` / `sts2_claim_rewards`；局与菜单 `sts2_start_run` / `sts2_continue_run` / `sts2_host` / `sts2_pause` / `sts2_resume` / `sts2_save` / `sts2_quit_to_menu` / `sts2_abandon` / `sts2_quit_app`；其它 `sts2_hello` / `sts2_wait` / `sts2_takeover` / `sts2_note` / `sts2_chat_send` / `sts2_chat_poll` / `sts2_set_nickname`。
+
+**哪个更高效**：`adv_*` 把结论和机械步骤（领金币/药水、开卡牌奖励、按继续、开箱、开货架、离开房间、通关进下一幕）都打包了，用它们最省往返。`sts2_*` 可用、给你精细控制，但不带结论、不自动扫后续界面，每一步都得自己驱动——只在确实需要精细控制时才用。战斗别久等（求解器自动打、普通战几秒、精英/Boss 约 15 秒、上限 30 秒）：`adv_next` 此时返回 `{"waiting":true,"reason":"already_served"}`，用短 `timeout_seconds`（15）立刻再轮询；想自己打用 `sts2_play_cards`，但通常比求解器慢。能少手动就少手动，手动能过，但会把做好的自动化白费掉。
+
 ## 结论从哪来
 
 结论源全在游戏本地算，mod 只负责取回来喂给 agent：

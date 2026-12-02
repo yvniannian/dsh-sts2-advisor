@@ -153,7 +153,19 @@ export function apply(ctx, rawConfig) {
     name: 'adv_status',
     description:
       'Check whether dsh is connected to the game-side advisor bridge. Call this first, or when ' +
-      'the player asks whether the game is connected. Returns CONNECTED / NOT CONNECTED.',
+      'the player asks whether the game is connected. Returns CONNECTED / NOT CONNECTED. ' +
+      'HOW TO PLAY: prefer these four adv_* tools. Each adv_* call bundles the locally-computed ' +
+      'conclusion AND auto-sweeps every mechanical step (claiming gold/potions/card rewards, ' +
+      'opening the card-reward screen, pressing continue, opening/looting chests, opening the ' +
+      'shop shelf, leaving rooms, advancing the win screen) — the steps taken are listed in the ' +
+      '"swept" field; combat is auto-played by the in-game solver. So the efficient loop is: ' +
+      'adv_next to read a conclusion, pick one option yourself, adv_choose to send it back. ' +
+      'The lower-level sts2_* tools are also available when you want direct control — ' +
+      'sts2_choose (pick a numbered option), sts2_state (raw snapshot), sts2_proceed (advance), ' +
+      'sts2_play_cards / sts2_end_turn (fight manually), sts2_decide, sts2_claim_rewards, etc. ' +
+      'They work, but they are less efficient: no bundled conclusion and no auto-sweep, so you ' +
+      'must drive each beat yourself. Prefer adv_* for the normal loop; reach for a raw sts2_* ' +
+      'tool only when you specifically need the fine control.',
     parameters: {},
     output: {
       schema: { type: 'string' },
@@ -174,7 +186,11 @@ export function apply(ctx, rawConfig) {
     'within ~5s, hard ones ~5-15s, never above 30s. While a fight runs this returns ' +
     '{waiting:true,reason:"already_served"}. When you see that, just poll again with a SHORT ' +
     'timeout_seconds (15 is enough) — never sleep or wait a long time; the next real decision ' +
-    'appears the moment the fight ends. Bound with timeout_seconds; returns {waiting:true} on timeout.',
+    'appears the moment the fight ends. Bound with timeout_seconds; returns {waiting:true} on timeout. ' +
+    'Mechanical steps were already swept before this conclusion — see the "swept" field, so you ' +
+    'rarely need to redo them by hand. A bare {"waiting":true} with no reason means the ' +
+    'conclusion was already served (same id); poll again at the next decision. If you want ' +
+    'fine control instead, the low-level sts2_* tools are available too (see adv_status).',
     {
       timeout_seconds: {
         type: 'integer',
@@ -189,7 +205,12 @@ export function apply(ctx, rawConfig) {
     'Send your single choice back to the game-side mod: pick the option index you want from the ' +
     'last adv_next conclusion. The mod executes it (including automatic card play). ' +
     'Pass the recommendation id to avoid acting on a stale conclusion. The reply tells you ' +
-    'which option the mod would have picked and how many points your choice differed by.',
+    'which option the mod would have picked and how many points your choice differed by. ' +
+    'One adv_choose is all you send — the mod then auto-sweeps follow-up screens and the reply ' +
+    'lists them in "swept". If the reply says phase=combat or a "继续"/map beat, just call ' +
+    'adv_next again; the next decision will be served there. For fine control you may use the ' +
+    'low-level sts2_* tools (sts2_choose / sts2_proceed / sts2_play_cards / ...) instead, but ' +
+    'adv_choose is the efficient path because it bundles the auto-sweep.',
     {
       id: { type: 'string', description: 'The id from the adv_next recommendation.' },
       choice: {

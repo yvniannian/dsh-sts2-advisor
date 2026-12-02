@@ -70,6 +70,30 @@ dotnet build AiTeammate.csproj `
 3. 启动游戏，进设置把 **Agent Bridge 开关打开**（`EnableAgentBridge` 默认 **false**，不开就连不上）。端口默认 26333，`AllowActions` 默认 true。
 4. 保持 SpireStrategist 开启——它是结论的数据源。局内战斗出牌**必须**装一个战斗求解器：**XiaoSpireHint（小小姐的战斗提示）或 CombatSolver 二选一**，否则战斗没人打。CombatSolver 1.0.6（Rust 内核）很快：战斗一开始就算完并自动出牌，普通战几秒、精英/Boss 约 15 秒、上限 30 秒；旧版 0.51.3 慢且深层可能卡 round1。XiaoSpireHint 快但只支持 A0–A10。战斗期间 `adv_next` 返回 `waiting:true`，agent 用短超时（15）马上再轮询，不要久等。
 
+## 工具一览（给 AI 玩家）
+
+这个桥一共给 AI 玩家两类工具。玩一局的正常路径是 `adv_*`；`sts2_*` 是 AiTeammate 底座自带的底层工具，也能用，只是更费往返。
+
+**推荐路径（省事、省 token）**
+
+| 工具 | 效果 |
+|---|---|
+| `adv_status` | 连桥自检，CONNECTED / NOT CONNECTED |
+| `adv_next` | 取一条本地算好的精简结论（局面一句 + 候选 `options[{index,label,score,note}]`）；游玩版无 `recommended` 箭头。调用前已自动扫完机械步骤（领奖、点开卡牌奖励、继续、开箱、开货架、离开房间、通关），列在 `swept` |
+| `adv_choose {id,choice}` | 把选择发回游戏执行，随后自动继续扫到下一个决策点；回执 `swept` 列着走过的机械步骤，`recommended_*`/`score_delta` 事后对账 |
+| `adv_note {text}` | 本局长期笔记（构筑 / Boss 对策） |
+
+**底层工具（AiTeammate 底座自带，精细控制时用，效率低一些）**
+
+- 看局面：`sts2_state`（原始快照）、`sts2_read`、`sts2_screenshot`。
+- 做决定：`sts2_choose {index}`（点当前界面第 index 个选项）、`sts2_decide`（答 `ai_decision`）、`sts2_select_cards {indices}`（多选牌界面）。
+- 战斗：`sts2_play_cards`、`sts2_play_card`、`sts2_end_turn`、`sts2_use_potion`、`sts2_discard_potion`。自动接管由游戏内的战斗求解器（XiaoSpireHint / CombatSolver）负责，不用工具去开。
+- 推进/领奖：`sts2_proceed`、`sts2_claim_rewards`。
+- 局与菜单：`sts2_start_run`、`sts2_continue_run`、`sts2_host`、`sts2_pause`、`sts2_resume`、`sts2_save`、`sts2_quit_to_menu`、`sts2_abandon`。
+- 其它：`sts2_hello`、`sts2_wait`、`sts2_takeover`、`sts2_note`、`sts2_chat_send`、`sts2_chat_poll`、`sts2_set_nickname`、`sts2_quit_app`。
+
+**哪个更高效**：日常爬塔用 `adv_next` → `adv_choose` 最省事——结论和机械步骤都打包好了。`sts2_*` 不带结论、不自动扫后续界面，每一步都要自己驱动，所以只在需要精细控制时才用。战斗别久等：求解器自动打（普通战几秒、精英/Boss 约 15 秒、上限 30 秒），`adv_next` 此时返回 `{"waiting":true,"reason":"already_served"}`，用短 `timeout_seconds`（15）立刻再轮询即可；想自己打用 `sts2_play_cards`，但通常比求解器慢。
+
 ## 协议
 
 TCP 127.0.0.1:26333，UTF-8 行分隔 JSON（与 dsh-sts2 完全一致）。请求 `{"id":7,"token":"...","call":"adv_next","args":{...}}`，响应 `{"id":7,"ok":true,"result":{"text":"..."}}`。
